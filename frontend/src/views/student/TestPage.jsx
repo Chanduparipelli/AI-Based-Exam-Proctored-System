@@ -5,7 +5,7 @@ import PageContainer from 'src/components/container/PageContainer';
 import BlankCard from 'src/components/shared/BlankCard';
 import MultipleChoiceQuestion from './Components/MultipleChoiceQuestion';
 import NumberOfQuestions from './Components/NumberOfQuestions';
-import WebCam from './Components/WebCam';
+import WebCam from './Components/WebCam'; 
 import { useGetExamsQuery, useGetQuestionsQuery } from '../../slices/examApiSlice';
 import { useSaveCheatingLogMutation } from 'src/slices/cheatingLogApiSlice';
 import { useSelector } from 'react-redux';
@@ -14,56 +14,53 @@ import { useCheatingLog } from 'src/context/CheatingLogContext';
 
 const TestPage = () => {
   const { examId, testId } = useParams();
-  const [selectedExam, setSelectedExam] = useState(null);
-  const [examDurationInSeconds, setExamDurationInSeconds] = useState(0);
-  const { data: userExamdata, isLoading: isExamsLoading } = useGetExamsQuery();
+  const navigate = useNavigate();
   const { userInfo } = useSelector((state) => state.auth);
   const { cheatingLog, updateCheatingLog, resetCheatingLog } = useCheatingLog();
   const [saveCheatingLogMutation] = useSaveCheatingLogMutation();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isMcqCompleted, setIsMcqCompleted] = useState(false);
 
-  useEffect(() => {
-    if (userExamdata) {
-      const exam = userExamdata.find((exam) => exam.examId === examId);
-      if (exam) {
-        setSelectedExam(exam);
-        // Convert duration from minutes to seconds
-        setExamDurationInSeconds(exam.duration);
-        console.log('Exam duration (minutes):', exam.duration);
-      }
-    }
-  }, [userExamdata, examId]);
+  const [selectedExam, setSelectedExam] = useState(null);
+  const [examDurationInSeconds, setExamDurationInSeconds] = useState(0);
+
+  const { data: userExamData, isLoading: isExamsLoading } = useGetExamsQuery();
+  const { data: questionsData, isLoading: isQuestionsLoading } = useGetQuestionsQuery(examId);
 
   const [questions, setQuestions] = useState([]);
-  const { data, isLoading } = useGetQuestionsQuery(examId);
-  const [score, setScore] = useState(0);
-  const navigate = useNavigate();
 
   useEffect(() => {
-    if (data) {
-      setQuestions(data);
+    if (userExamData && examId) {
+      const exam = userExamData.find((e) => e.examId === examId);
+      if (exam) {
+        setSelectedExam(exam);
+        setExamDurationInSeconds(exam.duration * 60); // duration in seconds
+      }
     }
-  }, [data]);
+  }, [userExamData, examId]);
+
+  useEffect(() => {
+    if (questionsData) {
+      setQuestions(Array.isArray(questionsData) ? questionsData : []);
+    }
+  }, [questionsData]);
 
   const handleMcqCompletion = () => {
     setIsMcqCompleted(true);
-    // Reset cheating log for coding exam
     resetCheatingLog(examId);
     navigate(`/exam/${examId}/codedetails`);
   };
 
   const handleTestSubmission = async () => {
-    if (isSubmitting) return; // Prevent multiple submissions
+    if (isSubmitting) return;
 
     try {
       setIsSubmitting(true);
 
-      // Make sure we have the latest user info in the log
       const updatedLog = {
         ...cheatingLog,
-        username: userInfo.name,
-        email: userInfo.email,
+        username: userInfo?.name || '',
+        email: userInfo?.email || '',
         examId: examId,
         noFaceCount: parseInt(cheatingLog.noFaceCount) || 0,
         multipleFaceCount: parseInt(cheatingLog.multipleFaceCount) || 0,
@@ -71,12 +68,7 @@ const TestPage = () => {
         prohibitedObjectCount: parseInt(cheatingLog.prohibitedObjectCount) || 0,
       };
 
-      console.log('Submitting cheating log:', updatedLog);
-
-      // Save the cheating log
-      const result = await saveCheatingLogMutation(updatedLog).unwrap();
-      console.log('Cheating log saved:', result);
-
+      await saveCheatingLogMutation(updatedLog).unwrap();
       toast.success('Test submitted successfully!');
       navigate('/Success');
     } catch (error) {
@@ -90,10 +82,10 @@ const TestPage = () => {
   };
 
   const saveUserTestScore = () => {
-    setScore(score + 1);
+    // Implement score logic here
   };
 
-  if (isExamsLoading) {
+  if (isExamsLoading || isQuestionsLoading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="100vh">
         <CircularProgress />
@@ -116,18 +108,19 @@ const TestPage = () => {
                 alignItems="center"
                 justifyContent="center"
               >
-                {isLoading ? (
-                  <CircularProgress />
+                {questions.length === 0 ? (
+                  <Box>No questions available for this exam.</Box>
                 ) : (
                   <MultipleChoiceQuestion
                     submitTest={isMcqCompleted ? handleTestSubmission : handleMcqCompletion}
-                    questions={data}
+                    questions={questions}
                     saveUserTestScore={saveUserTestScore}
                   />
                 )}
               </Box>
             </BlankCard>
           </Grid>
+
           <Grid item xs={12} md={5} lg={5}>
             <Grid container spacing={3}>
               <Grid item xs={12}>
